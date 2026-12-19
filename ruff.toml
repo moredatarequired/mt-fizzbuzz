@@ -1,0 +1,7 @@
+# The generated scripts have deliberate line counts, including no blank
+# line after imports. Edit their templates in generate.py instead.
+[lint.per-file-ignores]
+"examples/*.py" = ["I001"]
+
+[format]
+exclude = ["examples/*.py"]
