@@ -5,7 +5,7 @@ from random import Random
 print(Random("🥧󠄚󠄇").randbytes(2).decode())
 ```
 
-Hit **Copy**, paste into Python, hit Enter on a blank line, and you get `π`.
+Hit **Copy**, run `pbpaste | python3`, and you get `π`.
 
 What an astounding coincidence!
 
@@ -52,4 +52,4 @@ As for the 🥧, that was just a lucky guess -- Python mixes a SHA-512 hash into
 
 **[How it works · the math, the Python API and all six examples](HOW_IT_WORKS.md)**
 
-If you want to try any example yourself, click the **Copy** button on GitHub and paste it into the Python 3.13+ REPL; hit Enter (and hit Enter again if you still see `...`). If your terminal cuts off long lines, run the file directly (e.g. `python3 examples/magic_show.py`). The `u32` examples assume little-endian CPython.
+To try any example from GitHub, click **Copy** and pipe your clipboard straight into Python: `pbpaste | python3` on macOS (`wl-paste | python3` or `xclip -o | python3` on Linux, `Get-Clipboard | python` in PowerShell) -- or save to a `.py` file / run `python3 examples/magic_show.py`. Avoid pasting the longer ones directly into the interactive Python REPL: PyREPL reads stdin a byte at a time, which shows the hidden characters and drops bytes on long pastes, corrupting the seed. The `u32` examples assume little-endian CPython.
