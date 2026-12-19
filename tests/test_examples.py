@@ -1,6 +1,7 @@
 """Check standalone sources and output independently of the generator."""
 
 import ast
+import re
 import subprocess
 import sys
 import unicodedata
@@ -14,9 +15,9 @@ EXAMPLES = ROOT / "examples"
 CASES = {
     "fizzbuzz_class": ("fizzbuzz", 4242, 4),
     "fizzbuzz_dice": ("🎲", 4243, 3),
-    "fizzbuzz_choice": ("🎲", 728, 4),
-    "fizzbuzz_6666": ("🎲", 4984, 4),
-    "magic_show": ("🎲", 4984, 14),
+    "fizzbuzz_choice": ("🍺", 728, 4),
+    "fizzbuzz_6666": ("🍺", 4984, 4),
+    "magic_show": ("🎩", 4984, 14),
     "pie_to_pi": ("🥧", 2, 2),
 }
 
@@ -85,9 +86,9 @@ def test_example(name):
             == 'from random import Random\nprint(Random("🥧").randbytes(2).decode())\n'
         )
     elif u32:
-        assert 'random.seed(int.from_bytes("🎲".encode("u32")[8::4]))' in visible
+        assert f'random.seed(int.from_bytes("{prefix}".encode("u32")[8::4]))' in visible
     else:
-        assert 'random.seed(int.from_bytes("🎲".encode()))' in visible
+        assert f'random.seed(int.from_bytes("{prefix}".encode()))' in visible
     if name in ("fizzbuzz_class", "fizzbuzz_dice"):
         assert "random.randbytes(412).decode()" in visible
         assert "Fizz" not in visible and "Buzz" not in visible
@@ -96,10 +97,22 @@ def test_example(name):
     check_output(path)
 
 
+def test_readme_examples(tmp_path):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^```python\n(.*?)^```$", readme, re.MULTILINE | re.DOTALL)
+    names = ("pie_to_pi", "fizzbuzz_choice", "magic_show")
+    assert len(blocks) == len(names)
+    for name, block in zip(names, blocks):
+        path = tmp_path / f"{name}.py"
+        path.write_bytes(block.encode())
+        assert path.read_bytes() == (EXAMPLES / path.name).read_bytes()
+        check_output(path)
+
+
 def test_rejection_schedule():
     source = (EXAMPLES / "fizzbuzz_6666.py").read_text(encoding="utf-8")
-    die = source.split('"')[1]
-    rng = Random(int.from_bytes(die.encode("u32")[8::4], "big"))
+    beer = source.split('"')[1]
+    rng = Random(int.from_bytes(beer.encode("u32")[8::4], "big"))
     rejected = set()
     accepted = []
     for i in range(6851):

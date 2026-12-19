@@ -110,13 +110,16 @@ def render(name, portable=False):
 """
 
     if name == "fizzbuzz_dice":
-        suffix = selectors_for_bytes("🎲", DATA)
+        emoji = "🎲"
+        suffix = selectors_for_bytes(emoji, DATA)
         output = print_bytes + "\n"
     elif name == "fizzbuzz_choice":
+        emoji = "🍺"
         plan = Solver()
         add_choices(plan, 100)
-        suffix, output = plan.selectors("🎲"), choice_loop(100)
+        suffix, output = plan.selectors(emoji), choice_loop(100)
     elif name == "fizzbuzz_6666":
+        emoji = "🍺"
         plan = Solver()
         add_choices(plan, 6666)
         # Three extra skips near the first dependency and saturation
@@ -124,13 +127,14 @@ def render(name, portable=False):
         state = plan.state(reject_at=(6213, 6237, 6825))
         suffix, output = selectors_for_state(state), choice_loop(6666)
     elif name == "magic_show":
+        emoji = "🎩"
         suffix, output = magic_show()
     else:
         raise ValueError(f"unknown example: {name}")
     u32 = name in ("fizzbuzz_6666", "magic_show")
     encoding = '.encode("u32")[8::4]' if u32 else ".encode()"
     order = ', "big"' if portable else ""
-    return f'import random\nrandom.seed(int.from_bytes("🎲{suffix}"{encoding}{order}))\n{output}'
+    return f'import random\nrandom.seed(int.from_bytes("{emoji}{suffix}"{encoding}{order}))\n{output}'
 
 
 def generate(output=EXAMPLES, *, portable=False, names=NAMES):
