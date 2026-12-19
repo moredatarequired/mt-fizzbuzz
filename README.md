@@ -5,7 +5,7 @@ from random import Random
 print(Random("🥧󠄚󠄇").randbytes(2).decode())
 ```
 
-Hit **Copy**, paste into Python and press Enter on a blank line. You get `π`.
+Hit **Copy**, paste into Python, hit Enter on a blank line, and you get `π`.
 
 What an astounding coincidence!
 
@@ -18,11 +18,7 @@ for i in range(1, 101):
     print(random.choice((i, "Fizz", "Buzz", "FizzBuzz")))
 ```
 
-Four choices. A hundred guesses. Perfect FizzBuzz.
-
-[This beer](examples/fizzbuzz_6666.py) gets **6,666 in a row**.
-The odds with fair, independent guesses? $4.66 \times 10^{-4014}$.
-[This class](examples/fizzbuzz_class.py) does FizzBuzz without an emoji or even a string literal.
+4 choices, 100 guesses, perfect FizzBuzz. [This beer](examples/fizzbuzz_6666.py) gets **6,666 in a row** (odds with fair, independent guesses: $4.66 \times 10^{-4014}$). [This class](examples/fizzbuzz_class.py) does FizzBuzz without an emoji or even a string literal.
 
 ## No, absolutely not, this is not how random numbers work
 
@@ -43,22 +39,17 @@ for i in range(1, 1001):
     print(random.choice((i, "Fizz", "Buzz", "FizzBuzz")))
 ```
 
-The first shuffle scrambles 52 cards. The second puts them back in order, 1 through 52.
-Then 364 coin flips draw a six-pip die. Six rolls, six sixes.
-And for the finale, perfect FizzBuzz all the way to 1,000. All from one `random.seed`.
+First shuffle scrambles 52 cards, second puts them right back in order 1 through 52. Then 364 coin flips draw a six-pip die, six rolls come up six sixes, and it finishes with perfect FizzBuzz up to 1,000 -- all from one `random.seed`.
 
 ## You got me, what's the secret?
 
-Two tricks. No `exec`, no hidden code. Just Python’s unmodified `random`.
+It's just two tricks -- no `exec`, no hidden code, just Python's unmodified `random` module.
 
-1. **Invisible ink in Unicode.** Unicode has 256 variation selectors that can tweak how a character looks, like asking for emoji styling. Stick hundreds after 🍺 or thousands after 🎩 and you still see one emoji. Python sees every byte. Credit to [kevinlinxc/badapple-in-an-emoji](https://github.com/kevinlinxc/badapple-in-an-emoji) for popularizing the trick.
-2. **Running `random` backwards.** Python’s random number generator, the Mersenne Twister, runs like clockwork. The same seed gives the same sequence. We start with the sequence we want and work backwards to find a seed that produces it.
+1. **Invisible ink in Unicode:** Unicode has 256 "variation selectors" that change how a character is displayed (like requesting emoji style). Put hundreds of them after 🍺, or thousands after 🎩, and you'll still only see one emoji, but Python will see every byte. Thanks to [kevinlinxc/badapple-in-an-emoji](https://github.com/kevinlinxc/badapple-in-an-emoji) for popularizing this.
+2. **Running `random` backwards:** Python's random number generator (the Mersenne Twister) is deterministic -- given the same seed, it always produces the same sequence. So if we know the output we want to produce, we can work backwards to find a seed that will produce it.
 
-The pie was a lucky guess. Python mixes a SHA-512 hash into string seeds, so we just tried pairs of invisible characters after 🥧. Pair 6,248 gave us `π`.
+As for the 🥧, that was just a lucky guess -- Python mixes a SHA-512 hash into string seeds, so we just tried pairs of invisible characters after 🥧 until pair 6,248 gave us `π`.
 
 **[How it works · the math, the Python API and all six examples](HOW_IT_WORKS.md)**
 
-Use GitHub’s **Copy** button and paste into the Python 3.13+ REPL.
-Press Enter. If you still see the `...` prompt, press Enter again.
-If your terminal cuts off long lines, run the file directly, e.g. `python3 examples/magic_show.py`.
-The `u32` examples assume little-endian CPython.
+If you want to try any example yourself, click the **Copy** button on GitHub and paste it into the Python 3.13+ REPL; hit Enter (and hit Enter again if you still see `...`). If your terminal cuts off long lines, run the file directly (e.g. `python3 examples/magic_show.py`). The `u32` examples assume little-endian CPython.

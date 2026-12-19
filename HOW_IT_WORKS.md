@@ -2,19 +2,15 @@
 
 [Try the three live pastes](README.md) · [Use the library](#use-the-library) · [Regenerate the examples](#regenerate-the-examples)
 
-Suppose you want the first three guesses to be `1`, `2`, `Fizz`. In the
-four-item tuple those are indices 0, 0, 1. CPython will oblige if the
-first three words out of its generator start with `000`, `000`, `001`.
-That leaves 29 bits per word to play with.
+Suppose you want the first three guesses to be `1`, `2`, `Fizz`. In the four-item tuple those are indices 0, 0, 1, and CPython will give you those if the first three words out of its generator start with `000`, `000`, `001`. That still leaves 29 bits per word to play with.
 
-The generator in this repo works from right to left along this path.
+The generator in this repo works from right to left along this pipeline:
 
 ```text
 Unicode text → integer seed → 624 state words → random bits → Python results
 ```
 
-Only the text and the calls on the right go into the examples. Each runs
-on its own with the standard library. The pie takes a shortcut.
+Only the text and the calls on the right end up in the examples; each runs standalone using only the standard library. The pie example takes a shortcut.
 
 ## Six standalone scripts
 
@@ -27,19 +23,11 @@ on its own with the standard library. The pie takes a shortcut.
 | [🎲 Dice](examples/fizzbuzz_dice.py) | 3 | 4,243 | One `randbytes(412)` supplies the entire FizzBuzz text. |
 | [class fizzbuzz](examples/fizzbuzz_class.py) | 4 | 4,242 | The seed is the class’s own name. No emoji or string literal. |
 
-Lucky Guess, Dice and the class print the same 413 bytes, including the
-newline added by `print`. The hat’s first shuffle follows a permutation
-chosen at build time with `Random(514)`. The next shuffle restores the deck.
-Each coin picks a space or a block in a 26 × 14 picture.
+Lucky Guess, Dice, and the class all print the same 413 bytes (including the newline added by `print`). The hat's first shuffle follows a permutation chosen at build time with `Random(514)`, and the second shuffle puts the deck back in order. Each coin flip picks either a space or a block in a 26 × 14 picture.
 
 ## The pie takes 6,248 pairs
 
-CPython’s [version 2 string seeding](https://github.com/python/cpython/blob/3.15/Lib/random.py)
-encodes the string as UTF-8, appends the SHA-512 digest of those bytes and
-reads the result as a big-endian integer. For two bytes of output, simply
-trying strings is cheap. [`pie_seed()`](generate.py) tries the bare pie, then
-240 single selectors, then pairs in code point order. Pair number
-`26 × 240 + 7 + 1 = 6,248` wins. Here it is with the invisible ink exposed.
+CPython's [version 2 string seeding](https://github.com/python/cpython/blob/3.15/Lib/random.py) encodes the string as UTF-8, appends the SHA-512 digest of those bytes, and reads the whole thing as a big-endian integer. For just two bytes of output, brute-forcing strings is cheap. [`pie_seed()`](generate.py) checks the bare pie, then 240 single selectors, then pairs in code point order. Pair number `26 × 240 + 7 + 1 = 6,248` wins. Here it is with the invisible characters written out:
 
 ```python
 from random import Random
@@ -48,31 +36,21 @@ pie = "🥧\U000e011a\U000e0107"
 assert Random(pie).randbytes(2) == b"\xcf\x80" == "π".encode()
 ```
 
-The other five examples pass integers to `seed`. That lets us choose the
-individual 32-bit words CPython feeds to the Mersenne Twister.
+The other five examples pass integers to `seed`, which lets us directly choose the 32-bit words CPython feeds into the Mersenne Twister.
 
 ## From Python calls to bits
 
-[`Solver`](mt_smuggle/solver.py) translates each request into a list of
-`(width, value)` pairs. Each pair fixes the **high** bits of one output word.
+The [`Solver`](mt_smuggle/solver.py) works out which `(width, value)` pairs (each fixing the **high** bits of one output word) each request turns into.
 
-* `getrandbits(k)` fills the result from the least significant word up.
-  A final partial word uses its high bits. Zero bits cost zero words.
-* `randbytes(n)` is `getrandbits(8*n)` written in little-endian order.
-* `random()` takes 27 bits from one word and 26 from the next. The result
-  is `(a * 2**26 + b) / 2**53`, so only exact multiples of 2⁻⁵³ in [0, 1) work.
-* `choice`, `randrange` and `randint` need an index below a bound `n`.
-  CPython draws `n.bit_length()` bits and retries while the index is ≥ `n`.
-* `shuffle` fixes the last position first. For target position `i`, find
-  its desired item at `j` in the still-active prefix, request index `j`
-  below `i + 1`, swap in a working copy and continue towards the front.
+* `getrandbits(k)` fills in the result from the least significant word up (any final partial word uses its high bits), and using 0 bits consumes 0 words.
+* `randbytes(n)` is just `getrandbits(8*n)` written out in little-endian.
+* `random()` takes 27 bits from one word and 26 from the next to produce `(a * 2**26 + b) / 2**53`, so only exact multiples of 2⁻⁵³ in [0, 1) are representable.
+* `choice`, `randrange`, and `randint` need an index below some bound `n`; CPython draws `n.bit_length()` bits and retries whenever the result is ≥ `n`.
+* `shuffle` locks in the last position first. For target position `i`, we find the desired item at index `j` in the remaining prefix, request index `j` below `i + 1`, swap it in a working copy, and walk backward toward the front.
 
 ### Inverting the first 396 words
 
-Let `S` be the freshly seeded state and `T` the first twisted state. All
-words are unsigned 32-bit integers. The equations below use Python’s bit
-operators. [CPython’s implementation](https://github.com/python/cpython/blob/3.15/Modules/_randommodule.c)
-updates the array in place.
+Call the freshly seeded state `S` and the first twisted state `T`, where all words are unsigned 32-bit integers. Below are the equations (using Python's bit operators) that [CPython implements](https://github.com/python/cpython/blob/3.15/Modules/_randommodule.c) when updating the array in place:
 
 ```text
 z(a,b) = (a & 0x80000000) | (b & 0x7fffffff)
@@ -83,72 +61,35 @@ T[i] = T[i-227] ^ P(S[i], S[i+1])   for i = 227..622
 T[623] = T[396] ^ P(S[623], T[0])
 ```
 
-Each output is a tempered `T[i]`. The four steps are XORs with shifted
-copies of the word, using shifts right 11, left 7 masked by `0x9d2c5680`,
-left 15 masked by `0xefc60000`, then right 18. Each is triangular in the
-bits. For a right shift the high bits survive, so recover them first and
-work downwards. For a left shift start at the low end. Reverse the step
-order to get [`untemper`](mt_smuggle/core.py).
+Each output is a tempered `T[i]`. Tempering applies four XOR steps with shifted copies of the word: right 11, left 7 masked by `0x9d2c5680`, left 15 masked by `0xefc60000`, and right 18. Since each step is triangular in the bits, you can invert it one slice at a time (for a right shift the high bits survive so you recover them first and work down, while for a left shift you start from the low end). Inverting those four steps in reverse order gives [`untemper`](mt_smuggle/core.py).
 
-For at most 396 words with no scheduled skips, fill unspecified output
-bits with zeros and untemper. For each requested `i ≥ 227`, compute
-`x = T[i] ^ T[i-227]`. The high bit of `x` gives the lost low bit of
-`z`, since the shift cleared the high bit and the conditional XOR can
-set it. Undo the XOR, shift left and put the low bit back. This recovers
-one bit of `S[i]` and 31 of `S[i+1]`.
+For up to 396 words with no scheduled skips, we pad any unspecified output bits with zeros and untemper. For each requested `i ≥ 227`, we compute `x = T[i] ^ T[i-227]`. The high bit of `x` tells us the lost low bit of `z`, because the right shift clears the high bit and only the conditional XOR can set it. Undoing the XOR, shifting left, and restoring that low bit recovers one bit of `S[i]` and 31 bits of `S[i+1]`.
 
-Now solve the first equation for each required `S[i+397]`. The earlier
-step wrote at most through slot 396, so these destinations are free.
-At 397 draws the two regions start to overlap.
+From there, we solve the first equation for each required `S[i+397]`. Since the previous step wrote at most through slot 396, those slots are still untouched. At 397 draws, the two regions begin to overlap.
 
 ### Longer streams and the 19,936-bit ceiling
 
-The twist and temper operations use shifts, fixed masks and XOR. Over
-GF(2), where addition is XOR, each output bit is a linear combination of
-state bits. Fresh seeding fixes `S[0] = 0x80000000`. That leaves
-**623 × 32 = 19,936** variables. This is a ceiling on independent
-equations for a fixed draw schedule, not a limit on output length.
+Since twist and temper only use shifts, fixed masks, and XOR, every output bit is a linear combination (over GF(2), where addition is XOR) of the initial state bits. Fresh seeding fixes `S[0] = 0x80000000`, leaving **623 × 32 = 19,936** free variables. That's a ceiling on independent equations for a fixed draw schedule, not a hard limit on total output length.
 
-The solver represents each equation as a single Python integer. Bit zero
-holds the constant and bits 1 through 19,936 select variables. Start each
-free state bit as a different power of two and twist those forms in place.
-For each requested bit, XOR together the forms selected by tempering and
-XOR the desired bit into the constant.
+The solver represents each equation as a single Python int: bit 0 holds the constant, and bits 1 through 19,936 indicate which variables participate. We initialize each free state bit as a distinct power of two, and twist the bitmasks in place. For each requested output bit, we XOR together the bitmasks selected by tempering, and XOR the target bit into the constant:
 
-1. Use the highest set variable as the pivot. If it already has a row,
-   XOR that row away and repeat. Otherwise save this row.
-2. A row reduced to zero adds no information. A row reduced to one says
-   `0 = 1`. Roll back every pivot added for that attempted draw.
-3. After the last draw, set free variables to zero and solve pivots in
-   ascending order. The parity of `row & answer` gives the next bit.
+1. Pick the highest set variable as the pivot. If a row already owns that pivot, XOR that row away and keep reducing; otherwise, store this row.
+2. A row that reduces to zero carries no new information. A row that reduces to one means `0 = 1`, so we roll back every pivot added for that attempted draw.
+3. Once all draws are processed, set any remaining free variables to zero, and back-substitute the pivots (in ascending order), where the parity of `row & answer` gives each bit.
 
 ### How to get 6,666 guesses right
 
-For four options CPython requests **three** bits. Index 2 needs `010`,
-but any `1xx` forces a retry. A retry costs just one equation and moves
-the next guess to a different word.
+With four options, CPython actually draws **three** bits: index 2 needs `010`, and any `1xx` triggers a rejection and retry. Each retry only costs one bit equation, and shifts the next guess onto a fresh word.
 
-Demanding immediate acceptance first fails at guess 6,241, after 18,720
-independent equations. The solver normally tries the desired value,
-then tries a rejection on conflict. For other bounds it uses the shortest
-available rejection prefix first. With five options, for example, `11x`
-and `101` cover all rejected indices.
+If you insist on immediate acceptance every time, the solver first hits a contradiction at guess 6,241 (after 18,720 independent equations). Normally it tries the target value first, falling back to a rejection on conflict; for other bounds, it picks the shortest available rejection prefix first (for five options, `11x` and `101` cover every rejected index).
 
-For the long beer, [the generator](generate.py) also forces rejections at
-zero-based **raw word** positions 6,213, 6,237 and 6,825. The greedy
-solver adds 182 more. The resulting 6,851 words impose
-`6,666 × 3 + 185 = 20,183` bit equations. Their rank is exactly 19,936.
-The other 247 equations agree with earlier ones. This schedule works
-without claiming 6,666 is the maximum.
+For the long beer, [the generator](generate.py) also forces rejections at (0-based) **raw word** positions 6,213, 6,237, and 6,825, and the greedy solver adds another 182. Those 6,851 words produce `6,666 × 3 + 185 = 20,183` bit equations, whose rank is exactly 19,936 (i.e., the extra 247 equations happen to agree with earlier ones). This schedule gets us to 6,666 without claiming that 6,666 is the theoretical maximum.
 
 ## From a fresh state back to an integer
 
-[`state_to_seed`](mt_smuggle/core.py) inverts CPython’s `init_by_array`
-in O(624) word operations. It finds **one** seed for a specified fresh
-state. Many seeds can lead to that same state.
+[`state_to_seed`](mt_smuggle/core.py) inverts CPython's `init_by_array` in O(624) word operations, returning **one** seed that yields a given fresh state (there are plenty of other seeds that map to the same state).
 
-All arithmetic below wraps modulo 2³². CPython reads the integer’s
-32-bit limbs least significant first as `K[0], K[1], ...`. It starts with
+All arithmetic below wraps modulo 2³². CPython splits the integer into 32-bit limbs, least significant first, as `K[0], K[1], ...`, starting from:
 
 ```text
 A[0] = 19650218
@@ -157,137 +98,76 @@ F(x) = 1664525    * (x ^ (x >> 30))
 G(x) = 1566083941 * (x ^ (x >> 30))
 ```
 
-The first loop visits slots 1 through 623 cyclically for the larger of
-624 and the key length. The key index `j` starts at zero and cycles
-through the key. At a wrap, slot 623 becomes the left neighbor of slot 1.
-The second loop continues at the next slot for 623 steps. Finally CPython
-overwrites slot zero with `0x80000000`.
+The first loop walks slots 1 through 623 cyclically for `max(624, len(K))` steps, while the key index `j` starts at zero and wraps around the key; whenever the state index wraps, slot 623 acts as the left neighbor of slot 1. The second loop picks up at the next slot and runs for 623 steps, after which CPython overwrites slot zero with `0x80000000`.
 
 ```text
 key loop       new = (old ^ F(left)) + K[j] + j
 final loop     new = (old ^ G(left)) - i
 ```
 
-Choose exactly 624 limbs. The key loop visits `1..623, 1` and the final
-loop visits `2..623, 1`. Undo the latter in reverse order with
-`old = (new + i) ^ G(left)`. Each left neighbor still has the value
-used at that step. Call the recovered array `P`.
+If we choose a key with exactly 624 limbs, the key loop visits `1..623, 1` and the final loop visits `2..623, 1`. We undo the final loop in reverse order via `old = (new + i) ^ G(left)` -- each left neighbor still holds the exact value it had during that step. Call the resulting array `P`.
 
-Slot 1 was written twice in the key loop. Fix the last limb to 1 so the
-integer retains all 624 limbs. The first visit to slot 1 must then have
-produced `(P[1] - 624) ^ F(P[623])`. Substitute that intermediate value
-for `P[1]`. Walk forward once, starting with `left = A[0]`, and read off
+Because slot 1 was written twice in the key loop, we fix the last limb to 1 (ensuring the integer keeps all 624 limbs), which means the first visit to slot 1 must have produced `(P[1] - 624) ^ F(P[623])`. Replacing `P[1]` with that intermediate value lets us walk forward once from `left = A[0]` and read off `K[0]` through `K[622]` directly:
 
 ```text
 K[i-1] = P[i] - (A[i] ^ F(left)) - (i-1)
 left   = P[i]
 ```
 
-Pack the limbs little-endian and the integer is ready. The remaining
-challenge is getting a seed to look like one character.
+Pack those limbs in little-endian order and we have our integer seed. The remaining problem is making that seed look like a single character.
 
 ## Invisible ink, three ways
 
-Unicode has 16 variation selectors in U+FE00–U+FE0F and 240 more in
-U+E0100–U+E01EF. The examples use the latter set. Each takes four UTF-8
-bytes and one UTF-32 code unit. Inspect a string with `ascii(text)` to see
-every code point. The selectors hold data only.
+Unicode defines 16 variation selectors in the range U+FE00–U+FE0F, and another 240 in the range U+E0100–U+E01EF. In all these examples I'm using the second range, where each selector is 4 bytes in UTF-8 and 1 code unit in UTF-32. If you run `ascii(text)` you can see every code point; they're pure data.
 
 ### UTF-32 for any fresh state
 
-The long beer and the hat use [`selectors_for_state`](mt_smuggle/carriers.py).
-A byte `b < 0xF0` fits in `chr(0xE0100 + b)`. To make **every** byte fit,
-take two full passes of 623 limbs and undo the final loop ending at slot
-623. Call the result `P` and the freely chosen first pass `B`.
+The long beer and the top hat use [`selectors_for_state`](mt_smuggle/carriers.py). For any byte `b < 0xF0`, we can map it cleanly to `chr(0xE0100 + b)`. To ensure that **every** byte of the seed is `< 0xF0`, we do two full passes of 623 limbs, and undo the final loop ending at slot 623; call that `P` and call the (freely chosen) first pass `B`:
 
 ```text
 K[i-1]   = B[i] - (A[i] ^ F(B[i-1])) - (i-1)
 K[622+i] = P[i] - (B[i] ^ F(P[i-1])) - (622+i)
 ```
 
-Here `B[0] = A[0]` and `P[0] = B[623]`. Choose `B[623]` first to fix
-the wrap and require a nonzero highest limb. Then choose `B[1..622]`
-in order, checking both affected keys. At 622 also check the deferred
-first-pass key for 623.
+where `B[0] = A[0]` and `P[0] = B[623]`. We choose `B[623]` first to fix the wrap and ensure a non-zero top limb, and then choose `B[1..622]` in order, checking both keys that are affected (at 622 we also check the deferred first-pass key for 623).
 
-Each affected key is a permutation of the candidate word. In particular,
-`F` is invertible because its multiplier is odd and its XOR shift undoes
-itself. Each byte restriction excludes 1/16 of candidates. Even the
-last step has only 12 restrictions, excluding at most 12/16 by the union
-bound. Trying candidates with an odd stride visits the entire word space.
+Each affected key is a permutation of the candidate word -- `F` is invertible because its multiplier is odd and its xorshift is a self-inverse -- and each 1-byte constraint rules out 1/16 of candidates, while even the final step only imposes 12 byte restrictions, which rules out at most 12/16 of the space by the union bound. Stepping through candidates with an odd stride covers the entire word space.
 
-Write the integer big-endian and map its **2 × 623 × 4 = 4,984** bytes to
-selectors. On little-endian CPython, `.encode("u32")[8::4]` skips the
-four-byte byte order mark and the four-byte emoji, then takes each
-selector’s low byte. Here the visible emoji is interchangeable.
+Writing out the resulting integer in big-endian order maps its **2 × 623 × 4 = 4,984** bytes directly to selectors. On little-endian CPython, `.encode("u32")[8::4]` skips the 4-byte BOM and the 4-byte emoji, pulling out the low byte of each selector. Because we skip the emoji, any single-code-point visible character is interchangeable here.
 
 ### UTF-8 with no decoder
 
-In Lucky Guess, Dice and the class, `int.from_bytes(text.encode())`
-takes **all** the UTF-8 bytes, visible prefix included. Changing the beer
-by hand changes the seed. Reading the big-endian integer from its least
-significant limb puts the last selector first and the prefix last.
+In Lucky Guess, Dice, and the class example, `int.from_bytes(text.encode())` takes **all** the UTF-8 bytes (including the visible prefix), so changing the beer changes the seed. Reading the big-endian integer from its least-significant limb puts the last selector first, and the visible prefix last.
 
-For selector number `t = 0..239`, its big-endian UTF-8 limb is
+For selector index `t = 0..239`, its big-endian UTF-8 limb is:
 
 ```text
 0xf3a08480 + 256 * (t // 64) + (t % 64)
 ```
 
-Arrange the key loop in rows of 623 updates. Each cell depends on the
-value above, the updated cell to its left and a legal limb. Pick the
-endpoint of a row in advance to break the dependency on the next row.
-To join a solved region to that endpoint, undo any fixed prefix limbs,
-then reserve five free cells. Store all 240² forward pairs and search
-backwards through triples for the same middle value. Reversing a step
-uses the modular inverse of 1664525 followed by the self-inverse XOR shift.
+Think of the key loop as rows of 623 updates; each cell depends on the cell above it, the updated cell to its left, and a legal selector limb. If we choose the endpoint of a row ahead of time, we break its dependency on the next row. To bridge a solved region to that endpoint, we undo any fixed prefix limbs, leave 5 free cells, precompute all 240² forward pairs, and search backwards through triples until we hit the same middle value (reversing 1 step uses the modular inverse of 1664525 followed by the self-inverse xorshift).
 
-**Compact mode** needs only a few high bits per word. Fill one row,
-pick the second row’s endpoint and compute the tail of the final loop.
-For draw `i` starting at 1, try selectors for slot `i` until the tempered
-word `S[i+396] ^ P(S[i-1], S[i])` has the right prefix, using the twist
-function above. Backtrack if necessary. The five-cell join closes the
-row. For the beer, `623 + 100 + 5 + 1 = 729` limbs include the beer
-itself, leaving **728 selectors**. All 100 choices accept immediately.
+In **compact mode** (when we only need a few high bits per output word), we fill in one row, choose the endpoint of the second row, and compute the tail of the final loop. Starting from draw `i = 1`, we try selectors for slot `i` until the tempered word `S[i+396] ^ P(S[i-1], S[i])` matches the target prefix (backtracking if necessary), and then close the row with the 5-cell join. For the beer, `623 + 100 + 5 + 1 = 729` limbs (including the beer itself) means **728 selectors**, and all 100 choices accept on the first try.
 
 ### Dense mode and the adjacent-column meet-in-the-middle search
 
-Dice and the class need complete words. For 412 bytes, six full rows and
-506 cells of a seventh give 4,244 limbs. Fix the endpoint at 506 and
-a provisional path through column 396. The final loop can now run from
-507 around to 396. Untemper the 103 outputs, solve the first twist
-equation for state slots 397 through 499, then undo their final mixing
-steps to obtain the required column endpoints.
+Dice and the class example require full 32-bit output words. With 412 bytes, we have six full rows plus 506 cells of a seventh row, for 4,244 limbs. We fix the endpoint at 506, and choose a provisional path through column 396, allowing us to loop the final time from 507 around to 396. From there we can untemper the 103 outputs, solve the first twist equation for state slots 397 through 499, and unmix the final steps to get the necessary column endpoints.
 
-A selector’s offset varies only in the low ten bits. To reach arbitrary
-32-bit endpoints, [`columns.py`](mt_smuggle/columns.py) solves adjacent
-columns `x` and `y` together. Changing the path through `x` feeds new
-values through the multiplication in `F` at every row of `y`.
+Since a selector only varies in its low 10 bits, reaching arbitrary 32-bit endpoints requires working with two adjacent columns at a time. [`columns.py`](mt_smuggle/columns.py) solves adjacent columns `x` and `y` together, because changing the path through `x` feeds new values through the multiplication in `F` at every row of `y`:
 
-1. Keep `x₃` and `x₇` from a known path. Enumerate the first two offsets
-   of `x` and derive the third. Keep legal paths in a table indexed by
-   the top 22 bits of the provisional `y₃`.
-2. Work backwards from `x₇` and the desired `y₇`, sampling the last two
-   offsets of `x`. Enumerate the fourth and check that the fifth joins.
-3. On a table hit, vary the third and fourth offsets of `y` to make an
-   exact match. Commit `x` and carry `y` forward as the next known path.
-   Backtrack when a split fails.
+1. Fix `x₃` and `x₇` from a known path, enumerate the first two offsets of `x`, derive the third, and store legal paths in a table keyed by the top 22 bits of the provisional `y₃`.
+2. Work backwards from `x₇` and the target `y₇`, sampling the last two offsets of `x`, enumerating the fourth, and checking if the fifth connects.
+3. On a table hit, adjust the third and fourth offsets of `y` to get an exact match, commit `x`, and propagate `y` as the next known path (backtracking if any split fails).
 
-Finish each row with the five-cell join. The die occupies one limb, so
-4,243 selectors remain. The class name occupies two, saving one selector.
+Each row ends with the same 5-cell join. The die consumes 1 limb, leaving 4,243 selectors; the class name consumes 2 limbs, saving 1 selector.
 
 ### A seed in a class name
 
-Python [allows `XID_Continue` characters after the first character of an identifier](https://docs.python.org/3/reference/lexical_analysis.html#names).
-These selectors qualify and survive Python’s NFKC normalization. What
-looks like `class fizzbuzz:` has 4,242 more characters before the colon.
-Inside the top-level class body, `__qualname__` already holds that full
-name. Encoding it gives the exact UTF-8 seed, without a string literal.
+Python [allows `XID_Continue` characters after the first character of an identifier](https://docs.python.org/3/reference/lexical_analysis.html#names), and these variation selectors qualify and survive NFKC normalization. What looks like `class fizzbuzz:` actually has 4,242 invisible characters before the colon. Inside a top-level class body, `__qualname__` already contains the full identifier, so encoding it produces the exact UTF-8 seed without a single string literal.
 
 ## Use the library
 
-From the repository root, record the calls in the order you will make
-them. Planning a shuffle leaves the input untouched.
+From the repo root, record the `random` calls you will make (in the exact order you plan to make them; if you're planning a shuffle, your input list will be left untouched):
 
 ```python
 from random import Random
@@ -318,14 +198,9 @@ state = Random(123).getstate()
 assert Random(state_to_seed(state)).getstate() == state
 ```
 
-`plan.state()` returns 624 words. Both it and `plan.seed()` accept
-`reject_at=()` for planned retries. Only bounded draws of up to 32 bits
-support retries. The greedy strategy can raise `ValueError` if it runs
-out of consistent options. A different schedule may succeed.
+The 624 state words are returned by `plan.state()`. Both `plan.state()` and `plan.seed()` accept `reject_at=()` for any draws you've planned to retry (only bounded draws up to 32 bits support retries). The greedy strategy may raise a `ValueError` if it runs out of consistent choices (in that case, a different retry schedule may still work).
 
-`state_to_seed` and `selectors_for_state` accept 624 words, the internal
-625-item tuple with index 624, or a fresh `Random.getstate()` result.
-The separate Gaussian cache is ignored.
+Both `state_to_seed` and `selectors_for_state` accept either 624 words, the internal 625-item tuple (ending in index 624), or a fresh `Random.getstate()` tuple (the separate Gaussian cache is ignored):
 
 ```python
 from random import Random
@@ -337,7 +212,7 @@ seed = int.from_bytes(hat.encode("u32")[8::4], "big")
 assert Random(seed).getstate() == state
 ```
 
-For direct UTF-8 seeding, prepend the same prefix you passed to the helper.
+To seed directly with UTF-8, just prepend the same prefix you passed to the helper:
 
 ```python
 from random import Random
@@ -353,22 +228,15 @@ rng = Random(int.from_bytes((prefix + suffix).encode(), "big"))
 assert rng.randbytes(5) == b"hello"
 ```
 
-`plan.selectors(prefix)` chooses compact mode if every draw uses at most
-three bits. Otherwise it uses one dense word per draw. Both assume
-immediate acceptance and use a local deterministic search. If a bounded
-search raises `RuntimeError`, try a different integer `nonce`.
+`plan.selectors(prefix)` will choose compact mode whenever every draw uses at most 3 bits, and will fall back to 1 dense word per draw otherwise. Both assume immediate acceptance and perform a local deterministic search; if a bounded search raises a `RuntimeError`, pass a different integer `nonce`.
 
-* Use a nonempty prefix with a UTF-8 length divisible by four and a
-  nonzero first 32-bit limb.
-* Compact mode supports up to 227 draws of one to three bits. Draw count
-  plus prefix limb count must be at most 391.
-* Dense mode supports 220 words (880 bytes) with a four- or eight-byte
-  prefix. Each additional four prefix bytes costs one word.
+* Use a non-empty prefix whose UTF-8 byte length is divisible by 4, and whose first 32-bit limb is non-zero.
+* Compact mode supports up to 227 draws of 1-3 bits, with draw count + prefix limb count <= 391.
+* Dense mode supports 220 words (880 bytes) with a 4- or 8-byte prefix; each additional 4 bytes of prefix costs 1 word.
 
 ## Regenerate the examples
 
-Use little-endian CPython 3.11+ and a UTF-8 terminal for the checked-in
-files. [`generate.py`](generate.py) writes to `examples/` by default.
+Use little-endian CPython 3.11+ and a UTF-8 terminal to get the checked-in files. By default, [`generate.py`](generate.py) will write to `examples/`:
 
 ```sh
 python3 generate.py
@@ -378,13 +246,6 @@ python3 -m pytest -q
 ruff check
 ```
 
-For CPython 3.9 and 3.10, `--portable` adds a UTF-8 declaration for older
-tokenizers and supplies the byte order explicitly. The class uses
-`big.__name__` to avoid a string literal. The UTF-32 examples still
-require little-endian hardware.
+For CPython 3.9 and 3.10, `--portable` adds a UTF-8 encoding comment (for older tokenizers) and passes the byte order explicitly (the class example uses `big.__name__` to avoid a string literal). The UTF-32 examples still require little-endian hardware.
 
-After changing a featured example, copy its entire generated source into
-the corresponding [README](README.md) fence. The tests compare the three
-blocks with the files byte for byte and run each paste in an isolated
-interpreter. They also regenerate both versions of the six scripts and
-check the full output, including the spaces in the picture.
+Whenever you change a featured example, copy its full generated source into the matching [README](README.md) code fence. The test suite checks that these three blocks match the files (byte-for-byte), runs each paste in an isolated interpreter, and re-generates both versions of all six scripts to verify their full output (including the spaces in the picture).
